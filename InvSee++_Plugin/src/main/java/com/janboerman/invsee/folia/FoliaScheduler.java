@@ -29,6 +29,8 @@ public class FoliaScheduler implements Scheduler {
         if (player != null) {
             EntityScheduler scheduler = player.getScheduler();
             scheduler.run(plugin, scheduledTask -> task.run(), retired);
+        } else if (retired != null) {
+            retired.run();
         } else {
             executeSyncGlobal(task);
         }
@@ -65,5 +67,10 @@ public class FoliaScheduler implements Scheduler {
 
     private static long positiveTicks(long ticks) {
         return Math.max(1L, ticks);
+    }
+
+    @Override
+    public boolean isRegionThreaded() {
+        return true;
     }
 }

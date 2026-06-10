@@ -427,18 +427,21 @@ public class InvseePlusPlus extends JavaPlugin implements com.janboerman.invsee.
     }
 
     private static Scheduler makeScheduler(InvseePlusPlus plugin) {
-        boolean folia;
-        try {
-            Class.forName("io.papermc.paper.threadedregions.RegionizedServer");
-            folia = true;
-        } catch (ClassNotFoundException e) {
-            folia = false;
-        }
-
-        if (folia) {
+        if (hasRegionThreadedScheduler(plugin)) {
             return new FoliaScheduler(plugin);
         } else {
             return new DefaultScheduler(plugin);
+        }
+    }
+
+    private static boolean hasRegionThreadedScheduler(InvseePlusPlus plugin) {
+        try {
+            Class.forName("io.papermc.paper.threadedregions.scheduler.EntityScheduler");
+            plugin.getServer().getGlobalRegionScheduler();
+            plugin.getServer().getAsyncScheduler();
+            return true;
+        } catch (ClassNotFoundException | LinkageError e) {
+            return false;
         }
     }
 

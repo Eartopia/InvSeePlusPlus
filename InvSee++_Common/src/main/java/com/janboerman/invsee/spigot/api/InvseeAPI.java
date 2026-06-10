@@ -108,14 +108,27 @@ public class InvseeAPI {
 
     /** Called when InvSee++ disables. DO NOT CALL! */
     public void shutDown() {
-        //complete futures. needed to ensure changes are saved.
-        for (CompletableFuture<SpectateResponse<MainSpectatorInventory>> future : pendingInventoriesByUuid.values())
-            try { future.join(); } catch (Throwable e) { e.printStackTrace(); }
-        for (CompletableFuture<SpectateResponse<EnderSpectatorInventory>> future : pendingEnderChestsByUuid.values())
-            try { future.join(); } catch (Throwable e) { e.printStackTrace(); }
+        unregisterListeners();
+        completePendingExceptionally(new CancellationException("InvSee++ is shutting down"));
 
         //clean up logger resources
         LogOutput.closeGlobal();
+    }
+
+    private void completePendingExceptionally(Throwable throwable) {
+        for (CompletableFuture<SpectateResponse<MainSpectatorInventory>> future : new ArrayList<>(pendingInventoriesByName.values()))
+            future.completeExceptionally(throwable);
+        for (CompletableFuture<SpectateResponse<MainSpectatorInventory>> future : new ArrayList<>(pendingInventoriesByUuid.values()))
+            future.completeExceptionally(throwable);
+        for (CompletableFuture<SpectateResponse<EnderSpectatorInventory>> future : new ArrayList<>(pendingEnderChestsByName.values()))
+            future.completeExceptionally(throwable);
+        for (CompletableFuture<SpectateResponse<EnderSpectatorInventory>> future : new ArrayList<>(pendingEnderChestsByUuid.values()))
+            future.completeExceptionally(throwable);
+
+        pendingInventoriesByName.clear();
+        pendingInventoriesByUuid.clear();
+        pendingEnderChestsByName.clear();
+        pendingEnderChestsByUuid.clear();
     }
 
     /** Get the known mappings from players' usernames to unique IDs. */
@@ -367,6 +380,9 @@ public class InvseeAPI {
      */
     public final SpectateResponse<MainSpectatorInventory> mainSpectatorInventory(HumanEntity target, CreationOptions<PlayerInventorySlot> options) {
         Target theTarget = Target.byPlayer(target);
+        if (scheduler.isRegionThreaded() && target instanceof Player) {
+            return SpectateResponse.fail(NotCreatedReason.generic());
+        }
         if (!options.canBypassExemptedPlayers() && exempt.isExemptedFromHavingMainInventorySpectated(theTarget)) {
             return SpectateResponse.fail(NotCreatedReason.targetHasExemptPermission(theTarget));
         } else {
@@ -413,6 +429,9 @@ public class InvseeAPI {
         Target target;
         if (targetPlayer != null) {
             target = Target.byPlayer(targetPlayer);
+            if (scheduler.isRegionThreaded()) {
+                return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.generic()));
+            }
             if (!options.canBypassExemptedPlayers() && exempt.isExemptedFromHavingMainInventorySpectated(target))
                 return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.targetHasExemptPermission(target)));
 
@@ -516,6 +535,9 @@ public class InvseeAPI {
         Target target;
         if (targetPlayer != null) {
             target = Target.byPlayer(targetPlayer);
+            if (scheduler.isRegionThreaded()) {
+                return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.generic()));
+            }
             if (!options.canBypassExemptedPlayers() && exempt.isExemptedFromHavingMainInventorySpectated(target))
                 return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.targetHasExemptPermission(target)));
 
@@ -620,6 +642,9 @@ public class InvseeAPI {
      */
     public final SpectateResponse<EnderSpectatorInventory> enderSpectatorInventory(HumanEntity target, CreationOptions<EnderChestSlot> options) {
         Target theTarget = Target.byPlayer(target);
+        if (scheduler.isRegionThreaded() && target instanceof Player) {
+            return SpectateResponse.fail(NotCreatedReason.generic());
+        }
         if (!options.canBypassExemptedPlayers() && exempt.isExemptedFromHavingEnderchestSpectated(theTarget)) {
             return SpectateResponse.fail(NotCreatedReason.targetHasExemptPermission(theTarget));
         } else {
@@ -666,6 +691,9 @@ public class InvseeAPI {
         Target target;
         if (targetPlayer != null) {
             target = Target.byPlayer(targetPlayer);
+            if (scheduler.isRegionThreaded()) {
+                return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.generic()));
+            }
             if (!options.canBypassExemptedPlayers() && exempt.isExemptedFromHavingEnderchestSpectated(target))
                 return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.targetHasExemptPermission(target)));
 
@@ -764,6 +792,9 @@ public class InvseeAPI {
         Target target;
         if (targetPlayer != null) {
             target = Target.byPlayer(targetPlayer);
+            if (scheduler.isRegionThreaded()) {
+                return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.generic()));
+            }
             if (!options.canBypassExemptedPlayers() && exempt.isExemptedFromHavingEnderchestSpectated(target))
                 return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.targetHasExemptPermission(target)));
 
@@ -826,42 +857,48 @@ public class InvseeAPI {
 
     private final CompletableFuture<OpenResponse<MainSpectatorInventoryView>> spectateInventory(Player spectator, CompletableFuture<SpectateResponse<MainSpectatorInventory>> future, CreationOptions<PlayerInventorySlot> options) {
         final CompletableFuture<OpenResponse<MainSpectatorInventoryView>> result = new CompletableFuture<>();
+        final UUID spectatorId = spectator.getUniqueId();
         future.whenComplete((SpectateResponse<MainSpectatorInventory> response, Throwable throwable) -> {
-            if (throwable == null) {
-                if (response.isSuccess()) {
-                    try {
-                        OpenResponse<MainSpectatorInventoryView> openResponse = platform.openMainSpectatorInventory(spectator, response.getInventory(), options);
-                        result.complete(openResponse);
-                    } catch (Throwable ex) {
-                        result.completeExceptionally(ex);
+            scheduler.executeSyncPlayer(spectatorId, () -> {
+                if (throwable == null) {
+                    if (response.isSuccess()) {
+                        try {
+                            OpenResponse<MainSpectatorInventoryView> openResponse = platform.openMainSpectatorInventory(spectator, response.getInventory(), options);
+                            result.complete(openResponse);
+                        } catch (Throwable ex) {
+                            result.completeExceptionally(ex);
+                        }
+                    } else {
+                        result.complete(OpenResponse.closed(NotOpenedReason.notCreated(response.getReason())));
                     }
                 } else {
-                    result.complete(OpenResponse.closed(NotOpenedReason.notCreated(response.getReason())));
+                    result.completeExceptionally(throwable);
                 }
-            } else {
-                result.completeExceptionally(throwable);
-            }
+            }, () -> result.complete(OpenResponse.closed(NotOpenedReason.generic())));
         });
         return result;
     }
 
     private final CompletableFuture<OpenResponse<EnderSpectatorInventoryView>> spectateEnderChest(Player spectator, CompletableFuture<SpectateResponse<EnderSpectatorInventory>> future, CreationOptions<EnderChestSlot> options) {
         final CompletableFuture<OpenResponse<EnderSpectatorInventoryView>> result = new CompletableFuture<>();
+        final UUID spectatorId = spectator.getUniqueId();
         future.whenComplete((SpectateResponse<EnderSpectatorInventory> response, Throwable throwable) -> {
-            if (throwable == null) {
-                if (response.isSuccess()) {
-                    try {
-                        OpenResponse<EnderSpectatorInventoryView> openResponse = platform.openEnderSpectatorInventory(spectator, response.getInventory(), options);
-                        result.complete(openResponse);
-                    } catch (Throwable ex) {
-                        result.completeExceptionally(ex);
+            scheduler.executeSyncPlayer(spectatorId, () -> {
+                if (throwable == null) {
+                    if (response.isSuccess()) {
+                        try {
+                            OpenResponse<EnderSpectatorInventoryView> openResponse = platform.openEnderSpectatorInventory(spectator, response.getInventory(), options);
+                            result.complete(openResponse);
+                        } catch (Throwable ex) {
+                            result.completeExceptionally(ex);
+                        }
+                    } else {
+                        result.complete(OpenResponse.closed(NotOpenedReason.notCreated(response.getReason())));
                     }
                 } else {
-                    result.complete(OpenResponse.closed(NotOpenedReason.notCreated(response.getReason())));
+                    result.completeExceptionally(throwable);
                 }
-            } else {
-                result.completeExceptionally(throwable);
-            }
+            }, () -> result.complete(OpenResponse.closed(NotOpenedReason.generic())));
         });
         return result;
     }
@@ -881,13 +918,33 @@ public class InvseeAPI {
 
             //check if somebody was looking up the player and make sure they get the player's live inventory
             CompletableFuture<SpectateResponse<MainSpectatorInventory>> mainInvNameFuture = pendingInventoriesByName.remove(userName);
-            if (mainInvNameFuture != null) mainInvNameFuture.complete(SpectateResponse.succeed(newInventorySpectator = platform.spectateInventory(player, mainInventoryCreationOptions())));
+            if (mainInvNameFuture != null) {
+                SpectateResponse<MainSpectatorInventory> response = mainSpectatorInventory(player, mainInventoryCreationOptions());
+                if (response.isSuccess()) newInventorySpectator = response.getInventory();
+                mainInvNameFuture.complete(response);
+            }
             CompletableFuture<SpectateResponse<MainSpectatorInventory>> mainInvUuidFuture = pendingInventoriesByUuid.remove(uuid);
-            if (mainInvUuidFuture != null) mainInvUuidFuture.complete(SpectateResponse.succeed(newInventorySpectator != null ? newInventorySpectator : (newInventorySpectator = platform.spectateInventory(player, mainInventoryCreationOptions()))));
+            if (mainInvUuidFuture != null) {
+                SpectateResponse<MainSpectatorInventory> response = newInventorySpectator != null
+                        ? SpectateResponse.succeed(newInventorySpectator)
+                        : mainSpectatorInventory(player, mainInventoryCreationOptions());
+                if (response.isSuccess()) newInventorySpectator = response.getInventory();
+                mainInvUuidFuture.complete(response);
+            }
             CompletableFuture<SpectateResponse<EnderSpectatorInventory>> enderNameFuture = pendingEnderChestsByName.remove(userName);
-            if (enderNameFuture != null) enderNameFuture.complete(SpectateResponse.succeed(newEnderSpectator = platform.spectateEnderChest(player, enderInventoryCreationOptions())));
+            if (enderNameFuture != null) {
+                SpectateResponse<EnderSpectatorInventory> response = enderSpectatorInventory(player, enderInventoryCreationOptions());
+                if (response.isSuccess()) newEnderSpectator = response.getInventory();
+                enderNameFuture.complete(response);
+            }
             CompletableFuture<SpectateResponse<EnderSpectatorInventory>> enderUuidFuture = pendingEnderChestsByUuid.remove(uuid);
-            if (enderUuidFuture != null) enderUuidFuture.complete(SpectateResponse.succeed(newEnderSpectator != null ? newEnderSpectator : (newEnderSpectator = platform.spectateEnderChest(player, enderInventoryCreationOptions()))));
+            if (enderUuidFuture != null) {
+                SpectateResponse<EnderSpectatorInventory> response = newEnderSpectator != null
+                        ? SpectateResponse.succeed(newEnderSpectator)
+                        : enderSpectatorInventory(player, enderInventoryCreationOptions());
+                if (response.isSuccess()) newEnderSpectator = response.getInventory();
+                enderUuidFuture.complete(response);
+            }
 
 
             //check if somebody was looking in the offline inventory and update player's inventory.
@@ -896,7 +953,7 @@ public class InvseeAPI {
             final MainSpectatorInventory oldMainSpectator = openSpectatorsCache.getMainSpectatorInventory(uuid);
             final EnderSpectatorInventory oldEnderSpectator = openSpectatorsCache.getEnderSpectatorInventory(uuid);
 
-            if (oldMainSpectator != null && transferInvToLivePlayer.test(oldMainSpectator, player)) {
+            if (!scheduler.isRegionThreaded() && oldMainSpectator != null && transferInvToLivePlayer.test(oldMainSpectator, player)) {
                 if (newInventorySpectator == null) {
                     newInventorySpectator = platform.spectateInventory(player, mainInventoryCreationOptions());
                     newInventorySpectator.setContents(oldMainSpectator); //set the contents of the player's inventory to the contents that the spectators have.
@@ -916,7 +973,7 @@ public class InvseeAPI {
                 }
             }
 
-            if (oldEnderSpectator != null && transferEnderToLivePlayer.test(oldEnderSpectator, player)) {
+            if (!scheduler.isRegionThreaded() && oldEnderSpectator != null && transferEnderToLivePlayer.test(oldEnderSpectator, player)) {
                 if (newEnderSpectator == null) {
                     newEnderSpectator = platform.spectateEnderChest(player, enderInventoryCreationOptions());
                     newEnderSpectator.setContents(oldEnderSpectator); //set the contents of the player's enderchest to the contents that the spectators have.
@@ -964,10 +1021,11 @@ public class InvseeAPI {
                 MainSpectatorInventory spectatorInventory = (MainSpectatorInventory) inventory;
                 if (event.getPlayer().getServer().getPlayer(spectatorInventory.getSpectatedPlayerId()) == null) {
                     //spectated player is no longer online
+                    final UUID viewerId = event.getPlayer().getUniqueId();
                     saveInventory(spectatorInventory).whenComplete((voidResult, throwable) -> {
                         if (throwable != null) {
                             plugin.getLogger().log(Level.SEVERE, "Error while saving offline inventory", throwable);
-                            event.getPlayer().sendMessage(ChatColor.RED + "Something went wrong when trying to save the inventory.");
+                            scheduler.executeSyncPlayer(viewerId, () -> event.getPlayer().sendMessage(ChatColor.RED + "Something went wrong when trying to save the inventory."), () -> {});
                         }
                     }); //idem: don't remove from cache.
                 }
@@ -975,10 +1033,11 @@ public class InvseeAPI {
                 EnderSpectatorInventory spectatorInventory = (EnderSpectatorInventory) inventory;
                 if (event.getPlayer().getServer().getPlayer(spectatorInventory.getSpectatedPlayerId()) == null) {
                     //spectated player is no longer online
+                    final UUID viewerId = event.getPlayer().getUniqueId();
                     saveEnderChest(spectatorInventory).whenComplete((voidResult, throwable) -> {
                         if (throwable != null) {
                             plugin.getLogger().log(Level.SEVERE, "Error while saving offline enderchest", throwable);
-                            event.getPlayer().sendMessage(ChatColor.RED + "Something went wrong when trying to save the enderchest.");
+                            scheduler.executeSyncPlayer(viewerId, () -> event.getPlayer().sendMessage(ChatColor.RED + "Something went wrong when trying to save the enderchest."), () -> {});
                         }
                     }); //idem: don't remove from cache.
                 }
