@@ -45,7 +45,7 @@ public class FoliaScheduler implements Scheduler {
 
     @Override
     public void executeSyncGlobalRepeatedly(Runnable task, long ticksInitialDelay, long ticksPeriod) {
-        plugin.getServer().getGlobalRegionScheduler().runAtFixedRate(plugin, scheduledTask -> task.run(), ticksInitialDelay, ticksPeriod);
+        plugin.getServer().getGlobalRegionScheduler().runAtFixedRate(plugin, scheduledTask -> task.run(), positiveTicks(ticksInitialDelay), positiveTicks(ticksPeriod));
     }
 
     @Override
@@ -55,11 +55,15 @@ public class FoliaScheduler implements Scheduler {
 
     @Override
     public void executeLaterGlobal(Runnable task, long delayTicks) {
-        plugin.getServer().getGlobalRegionScheduler().runDelayed(plugin, scheduledTask -> task.run(), delayTicks);
+        plugin.getServer().getGlobalRegionScheduler().runDelayed(plugin, scheduledTask -> task.run(), positiveTicks(delayTicks));
     }
 
     @Override
     public void executeLaterAsync(Runnable task, long delayTicks) {
-        plugin.getServer().getAsyncScheduler().runDelayed(plugin, scheduledTask -> task.run(), delayTicks * 50, TimeUnit.MILLISECONDS);
+        plugin.getServer().getAsyncScheduler().runDelayed(plugin, scheduledTask -> task.run(), positiveTicks(delayTicks) * 50, TimeUnit.MILLISECONDS);
+    }
+
+    private static long positiveTicks(long ticks) {
+        return Math.max(1L, ticks);
     }
 }
