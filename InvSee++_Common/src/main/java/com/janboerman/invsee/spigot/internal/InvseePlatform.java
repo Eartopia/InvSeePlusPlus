@@ -10,6 +10,7 @@ import com.janboerman.invsee.spigot.api.logging.LogGranularity;
 import com.janboerman.invsee.spigot.api.logging.LogOptions;
 import com.janboerman.invsee.spigot.api.logging.LogTarget;
 import com.janboerman.invsee.spigot.api.placeholder.PlaceholderPalette;
+import com.janboerman.invsee.spigot.api.response.NotCreatedReason;
 import com.janboerman.invsee.spigot.api.response.OpenResponse;
 import com.janboerman.invsee.spigot.api.response.SaveResponse;
 import com.janboerman.invsee.spigot.api.response.SpectateResponse;
@@ -42,6 +43,10 @@ public interface InvseePlatform {
 
     public abstract MainSpectatorInventory spectateInventory(HumanEntity target, CreationOptions<PlayerInventorySlot> options);
 
+    public default SpectateResponse<MainSpectatorInventory> spectateOnlineInventory(HumanEntity target, CreationOptions<PlayerInventorySlot> options) {
+        return SpectateResponse.fail(NotCreatedReason.generic());
+    }
+
     public abstract CompletableFuture<SpectateResponse<MainSpectatorInventory>> createOfflineInventory(UUID playerId, String playerName, CreationOptions<PlayerInventorySlot> options);
 
     public abstract CompletableFuture<SaveResponse> saveInventory(MainSpectatorInventory inventory);
@@ -51,6 +56,10 @@ public interface InvseePlatform {
     // ender chest spectator methods
 
     public abstract EnderSpectatorInventory spectateEnderChest(HumanEntity target, CreationOptions<EnderChestSlot> options);
+
+    public default SpectateResponse<EnderSpectatorInventory> spectateOnlineEnderChest(HumanEntity target, CreationOptions<EnderChestSlot> options) {
+        return SpectateResponse.fail(NotCreatedReason.generic());
+    }
 
     public abstract CompletableFuture<SpectateResponse<EnderSpectatorInventory>> createOfflineEnderChest(UUID playerId, String playerName, CreationOptions<EnderChestSlot> options);
 

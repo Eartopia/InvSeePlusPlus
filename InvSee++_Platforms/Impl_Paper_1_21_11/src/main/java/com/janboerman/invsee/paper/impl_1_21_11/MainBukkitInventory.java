@@ -6,6 +6,7 @@ import com.janboerman.invsee.spigot.api.placeholder.PlaceholderPalette;
 import com.janboerman.invsee.spigot.api.template.Mirror;
 import com.janboerman.invsee.spigot.api.template.PlayerInventorySlot;
 import com.janboerman.invsee.spigot.internal.inventory.MainInventory;
+import com.janboerman.invsee.spigot.internal.inventory.ReadonlySnapshotInventory;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.CraftingContainer;
@@ -20,7 +21,7 @@ import org.bukkit.inventory.ItemStack;
 import java.util.HashMap;
 import java.util.Objects;
 
-class MainBukkitInventory extends CraftInventory implements MainInventory<MainNmsInventory, MainBukkitInventory> {
+class MainBukkitInventory extends CraftInventory implements MainInventory<MainNmsInventory, MainBukkitInventory>, ReadonlySnapshotInventory {
 
 	protected MainBukkitInventory(MainNmsInventory inventory) {
 		super(inventory);
@@ -29,6 +30,11 @@ class MainBukkitInventory extends CraftInventory implements MainInventory<MainNm
 	@Override
 	public MainNmsInventory getInventory() {
 		return (MainNmsInventory) super.getInventory();
+	}
+
+	@Override
+	public boolean isReadonlySnapshot() {
+		return getInventory().isReadonlySnapshot();
 	}
 
 	@Override

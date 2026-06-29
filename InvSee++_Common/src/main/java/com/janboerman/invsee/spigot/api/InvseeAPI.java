@@ -15,6 +15,7 @@ import com.janboerman.invsee.spigot.internal.NamesAndUUIDs;
 import com.janboerman.invsee.spigot.internal.OpenSpectatorsCache;
 import com.janboerman.invsee.spigot.internal.inventory.ShallowCopy;
 import com.janboerman.invsee.spigot.internal.inventory.Personal;
+import com.janboerman.invsee.spigot.internal.inventory.ReadonlySnapshotInventory;
 import com.janboerman.invsee.utils.*;
 import org.bukkit.*;
 import org.bukkit.entity.*;
@@ -430,7 +431,7 @@ public class InvseeAPI {
         if (targetPlayer != null) {
             target = Target.byPlayer(targetPlayer);
             if (scheduler.isRegionThreaded()) {
-                return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.generic()));
+                return onlineMainSpectatorInventory(targetPlayer, options);
             }
             if (!options.canBypassExemptedPlayers() && exempt.isExemptedFromHavingMainInventorySpectated(target))
                 return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.targetHasExemptPermission(target)));
@@ -536,7 +537,7 @@ public class InvseeAPI {
         if (targetPlayer != null) {
             target = Target.byPlayer(targetPlayer);
             if (scheduler.isRegionThreaded()) {
-                return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.generic()));
+                return onlineMainSpectatorInventory(targetPlayer, options);
             }
             if (!options.canBypassExemptedPlayers() && exempt.isExemptedFromHavingMainInventorySpectated(target))
                 return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.targetHasExemptPermission(target)));
@@ -692,7 +693,7 @@ public class InvseeAPI {
         if (targetPlayer != null) {
             target = Target.byPlayer(targetPlayer);
             if (scheduler.isRegionThreaded()) {
-                return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.generic()));
+                return onlineEnderSpectatorInventory(targetPlayer, options);
             }
             if (!options.canBypassExemptedPlayers() && exempt.isExemptedFromHavingEnderchestSpectated(target))
                 return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.targetHasExemptPermission(target)));
@@ -793,7 +794,7 @@ public class InvseeAPI {
         if (targetPlayer != null) {
             target = Target.byPlayer(targetPlayer);
             if (scheduler.isRegionThreaded()) {
-                return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.generic()));
+                return onlineEnderSpectatorInventory(targetPlayer, options);
             }
             if (!options.canBypassExemptedPlayers() && exempt.isExemptedFromHavingEnderchestSpectated(target))
                 return CompletableFuture.completedFuture(SpectateResponse.fail(NotCreatedReason.targetHasExemptPermission(target)));
@@ -851,6 +852,69 @@ public class InvseeAPI {
         pendingEnderChestsByUuid.put(playerId, future);
         future.whenComplete((result, error) -> pendingEnderChestsByUuid.remove(playerId));
         return future;
+    }
+
+    private CompletableFuture<SpectateResponse<MainSpectatorInventory>> onlineMainSpectatorInventory(Player targetPlayer, CreationOptions<PlayerInventorySlot> options) {
+        final CompletableFuture<SpectateResponse<MainSpectatorInventory>> result = new CompletableFuture<>();
+        final UUID targetId = targetPlayer.getUniqueId();
+        scheduler.executeSyncPlayer(targetId, () -> {
+            try {
+                Player onlineTarget = plugin.getServer().getPlayer(targetId);
+                if (onlineTarget == null) {
+                    result.complete(SpectateResponse.fail(NotCreatedReason.generic()));
+                    return;
+                }
+
+                Target target = Target.byPlayer(onlineTarget);
+                if (!options.canBypassExemptedPlayers() && exempt.isExemptedFromHavingMainInventorySpectated(target)) {
+                    result.complete(SpectateResponse.fail(NotCreatedReason.targetHasExemptPermission(target)));
+                    return;
+                }
+
+                SpectateResponse<MainSpectatorInventory> response = platform.spectateOnlineInventory(onlineTarget, options);
+                if (response.isSuccess()) {
+                    lookup.cacheNameAndUniqueId(onlineTarget.getUniqueId(), onlineTarget.getName());
+                }
+                result.complete(response);
+            } catch (Throwable throwable) {
+                result.completeExceptionally(throwable);
+            }
+        }, () -> result.complete(SpectateResponse.fail(NotCreatedReason.generic())));
+        return result;
+    }
+
+    private CompletableFuture<SpectateResponse<EnderSpectatorInventory>> onlineEnderSpectatorInventory(Player targetPlayer, CreationOptions<EnderChestSlot> options) {
+        final CompletableFuture<SpectateResponse<EnderSpectatorInventory>> result = new CompletableFuture<>();
+        final UUID targetId = targetPlayer.getUniqueId();
+        scheduler.executeSyncPlayer(targetId, () -> {
+            try {
+                Player onlineTarget = plugin.getServer().getPlayer(targetId);
+                if (onlineTarget == null) {
+                    result.complete(SpectateResponse.fail(NotCreatedReason.generic()));
+                    return;
+                }
+
+                Target target = Target.byPlayer(onlineTarget);
+                if (!options.canBypassExemptedPlayers() && exempt.isExemptedFromHavingEnderchestSpectated(target)) {
+                    result.complete(SpectateResponse.fail(NotCreatedReason.targetHasExemptPermission(target)));
+                    return;
+                }
+
+                SpectateResponse<EnderSpectatorInventory> response = platform.spectateOnlineEnderChest(onlineTarget, options);
+                if (response.isSuccess()) {
+                    lookup.cacheNameAndUniqueId(onlineTarget.getUniqueId(), onlineTarget.getName());
+                }
+                result.complete(response);
+            } catch (Throwable throwable) {
+                result.completeExceptionally(throwable);
+            }
+        }, () -> result.complete(SpectateResponse.fail(NotCreatedReason.generic())));
+        return result;
+    }
+
+    private static boolean isReadonlySnapshotInventory(Inventory inventory) {
+        return inventory instanceof ReadonlySnapshotInventory
+                && ((ReadonlySnapshotInventory) inventory).isReadonlySnapshot();
     }
 
     // ================================== Open Main/Ender Inventory ==================================
@@ -1018,6 +1082,7 @@ public class InvseeAPI {
         public void onSpectatorClose(InventoryCloseEvent event) {
             Inventory inventory = event.getInventory();
             if (inventory instanceof MainSpectatorInventory) {
+                if (isReadonlySnapshotInventory(inventory)) return;
                 MainSpectatorInventory spectatorInventory = (MainSpectatorInventory) inventory;
                 if (event.getPlayer().getServer().getPlayer(spectatorInventory.getSpectatedPlayerId()) == null) {
                     //spectated player is no longer online
@@ -1030,6 +1095,7 @@ public class InvseeAPI {
                     }); //idem: don't remove from cache.
                 }
             } else if (inventory instanceof EnderSpectatorInventory) {
+                if (isReadonlySnapshotInventory(inventory)) return;
                 EnderSpectatorInventory spectatorInventory = (EnderSpectatorInventory) inventory;
                 if (event.getPlayer().getServer().getPlayer(spectatorInventory.getSpectatedPlayerId()) == null) {
                     //spectated player is no longer online

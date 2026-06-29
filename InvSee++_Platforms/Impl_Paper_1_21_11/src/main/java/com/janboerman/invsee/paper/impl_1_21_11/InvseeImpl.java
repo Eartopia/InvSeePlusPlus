@@ -64,6 +64,7 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.plugin.Plugin;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -158,6 +159,15 @@ public class InvseeImpl implements InvseePlatform, TestingCompatLayer {
     }
 
     @Override
+    public SpectateResponse<MainSpectatorInventory> spectateOnlineInventory(HumanEntity player, CreationOptions<PlayerInventorySlot> options) {
+        CraftHumanEntity craftTarget = (CraftHumanEntity) player;
+        net.minecraft.world.entity.player.Player nmsTarget = craftTarget.getHandle();
+        FakeEntityHuman snapshotTarget = snapshotPlayer(nmsTarget);
+        MainNmsInventory spectatorInv = new MainNmsInventory(snapshotTarget, options, true);
+        return SpectateResponse.succeed(spectatorInv.bukkit());
+    }
+
+    @Override
     public CompletableFuture<SpectateResponse<MainSpectatorInventory>> createOfflineInventory(UUID playerId, String playerName, CreationOptions<PlayerInventorySlot> options) {
         return createOffline(playerId, playerName, options, this::spectateInventory);
     }
@@ -203,6 +213,15 @@ public class InvseeImpl implements InvseePlatform, TestingCompatLayer {
     }
 
     @Override
+    public SpectateResponse<EnderSpectatorInventory> spectateOnlineEnderChest(HumanEntity player, CreationOptions<EnderChestSlot> options) {
+        CraftHumanEntity craftTarget = (CraftHumanEntity) player;
+        net.minecraft.world.entity.player.Player nmsTarget = craftTarget.getHandle();
+        FakeEntityHuman snapshotTarget = snapshotPlayer(nmsTarget);
+        EnderNmsInventory spectatorInv = new EnderNmsInventory(snapshotTarget, options, true);
+        return SpectateResponse.succeed(spectatorInv.bukkit());
+    }
+
+    @Override
     public CompletableFuture<SpectateResponse<EnderSpectatorInventory>> createOfflineEnderChest(UUID playerId, String playerName, CreationOptions<EnderChestSlot> options) {
         return createOffline(playerId, playerName, options, this::spectateEnderChest);
     }
@@ -210,6 +229,42 @@ public class InvseeImpl implements InvseePlatform, TestingCompatLayer {
     @Override
     public CompletableFuture<SaveResponse> saveEnderChest(EnderSpectatorInventory newInventory) {
         return save(newInventory, this::spectateEnderChest, EnderSpectatorInventory::setContents);
+    }
+
+    private FakeEntityHuman snapshotPlayer(net.minecraft.world.entity.player.Player source) {
+        FakeEntityHuman snapshot = new FakeEntityHuman(source.level(), source.getGameProfile());
+        copyInventory(source, snapshot);
+        copyEnderChest(source, snapshot);
+        copyList(source.inventoryMenu.getCraftSlots().getContents(), snapshot.inventoryMenu.getCraftSlots().getContents());
+        snapshot.containerMenu.setCarried(copyStack(source.containerMenu.getCarried()));
+        return snapshot;
+    }
+
+    private static void copyInventory(net.minecraft.world.entity.player.Player source, net.minecraft.world.entity.player.Player snapshot) {
+        Inventory sourceInventory = source.getInventory();
+        Inventory snapshotInventory = snapshot.getInventory();
+        snapshotInventory.setMaxStackSize(sourceInventory.getMaxStackSize());
+        for (int slot = 0; slot < sourceInventory.getContainerSize(); slot++) {
+            snapshotInventory.setItem(slot, copyStack(sourceInventory.getItem(slot)));
+        }
+    }
+
+    private static void copyEnderChest(net.minecraft.world.entity.player.Player source, net.minecraft.world.entity.player.Player snapshot) {
+        copyList(HybridServerSupport.enderChestItems(source.getEnderChestInventory()), HybridServerSupport.enderChestItems(snapshot.getEnderChestInventory()));
+    }
+
+    private static void copyList(List<ItemStack> source, List<ItemStack> target) {
+        int size = Math.min(source.size(), target.size());
+        for (int index = 0; index < size; index++) {
+            target.set(index, copyStack(source.get(index)));
+        }
+        for (int index = size; index < target.size(); index++) {
+            target.set(index, ItemStack.EMPTY);
+        }
+    }
+
+    private static ItemStack copyStack(ItemStack stack) {
+        return stack == null || stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
     }
 
     private <Slot, IS extends SpectatorInventory<Slot>> CompletableFuture<SpectateResponse<IS>> createOffline(UUID player, String name, CreationOptions<Slot> options, BiFunction<? super HumanEntity, ? super CreationOptions<Slot>, IS> invCreator) {

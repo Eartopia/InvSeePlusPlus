@@ -27,9 +27,15 @@ class MainNmsInventory extends AbstractNmsInventory<PlayerInventorySlot, MainBuk
 	protected Ref<ItemStack> onCursor;
 	protected List<ItemStack> craftingContents;
 	protected List<ItemStack> personalContents;  //crafting, anvil, smithing, grindstone, stone cutter, loom, merchant, enchanting
+	private final boolean readonlySnapshot;
 	
 	protected MainNmsInventory(Player target, CreationOptions<PlayerInventorySlot> creationOptions) {
+		this(target, creationOptions, false);
+	}
+
+	protected MainNmsInventory(Player target, CreationOptions<PlayerInventorySlot> creationOptions, boolean readonlySnapshot) {
 		super(target.getUUID(), target.getScoreboardName(), creationOptions);
+		this.readonlySnapshot = readonlySnapshot;
 		Inventory inv = target.getInventory();
 		this.nmsPlayerInventory = inv;
 		this.onCursor = new Ref<>() {
@@ -38,6 +44,10 @@ class MainNmsInventory extends AbstractNmsInventory<PlayerInventorySlot, MainBuk
 		};
 		this.personalContents = this.craftingContents = target.inventoryMenu.getCraftSlots().getContents(); //luckily getContents() does not copy (in contrast to getItems() which uses List.copyOf(this.items) !!!)
         this.maxStack = inv.getMaxStackSize();
+	}
+
+	boolean isReadonlySnapshot() {
+		return readonlySnapshot;
 	}
 
 	@Override

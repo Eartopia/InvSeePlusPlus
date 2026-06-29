@@ -21,12 +21,22 @@ import java.util.List;
 class EnderNmsInventory extends AbstractNmsInventory<EnderChestSlot, EnderBukkitInventory, EnderNmsInventory> implements Container, MenuProvider {
 
 	protected /*NonNull*/List<ItemStack> storageContents;
+	private final boolean readonlySnapshot;
 
 	EnderNmsInventory(Player target, CreationOptions<EnderChestSlot> creationOptions) {
+		this(target, creationOptions, false);
+	}
+
+	EnderNmsInventory(Player target, CreationOptions<EnderChestSlot> creationOptions, boolean readonlySnapshot) {
 		super(target.getUUID(), target.getScoreboardName(), creationOptions);
+		this.readonlySnapshot = readonlySnapshot;
 		PlayerEnderChestContainer inv = target.getEnderChestInventory();
 		this.storageContents = HybridServerSupport.enderChestItems(inv);
 		this.maxStack = inv.getMaxStackSize();
+	}
+
+	boolean isReadonlySnapshot() {
+		return readonlySnapshot;
 	}
 
 	@Override

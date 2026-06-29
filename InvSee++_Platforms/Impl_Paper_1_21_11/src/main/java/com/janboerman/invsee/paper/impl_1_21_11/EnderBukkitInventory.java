@@ -1,12 +1,13 @@
 package com.janboerman.invsee.paper.impl_1_21_11;
 
 import com.janboerman.invsee.spigot.internal.inventory.EnderInventory;
+import com.janboerman.invsee.spigot.internal.inventory.ReadonlySnapshotInventory;
 import org.bukkit.craftbukkit.inventory.CraftInventory;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.HashMap;
 
-class EnderBukkitInventory extends CraftInventory implements EnderInventory<EnderNmsInventory, EnderBukkitInventory> {
+class EnderBukkitInventory extends CraftInventory implements EnderInventory<EnderNmsInventory, EnderBukkitInventory>, ReadonlySnapshotInventory {
 
 	protected EnderBukkitInventory(EnderNmsInventory inventory) {
 		super(inventory);
@@ -15,6 +16,11 @@ class EnderBukkitInventory extends CraftInventory implements EnderInventory<Ende
 	@Override
 	public EnderNmsInventory getInventory() {
 		return (EnderNmsInventory) super.getInventory();
+	}
+
+	@Override
+	public boolean isReadonlySnapshot() {
+		return getInventory().isReadonlySnapshot();
 	}
 
 
